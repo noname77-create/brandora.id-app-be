@@ -9,6 +9,18 @@ import {
 } from 'lucide-react';
 import Calendar from './Calendar';
 import EventModal from './EventModal';
+import { supabase } from '../../supabaseClient';
+
+export interface CalendarEvent {
+  id: number;
+  title: string;
+  date: Date;
+  platform: string;
+  type: string;
+  time: string;
+  status: 'scheduled' | 'draft' | 'published';
+  description?: string;
+}
 
 const ContentPlanning: React.FC = () => {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
@@ -16,88 +28,121 @@ const ContentPlanning: React.FC = () => {
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
   const [showEventModal, setShowEventModal] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-
-  // Events stored with Date objects (Calendar likely expects Date)
-  const [events, setEvents] = useState<Array<any>>([
-    {
-      id: 1,
-      title: 'Post Instagram - Promo Summer Sale',
-      date: new Date(2025, 0, 15),
-      platform: 'Instagram',
-      type: 'Feed Post',
-      time: '09:00',
-      status: 'scheduled',
-    },
-    {
-      id: 2,
-      title: 'TikTok Video - Tutorial Makeup',
-      date: new Date(2025, 0, 16),
-      platform: 'TikTok',
-      type: 'Short Video',
-      time: '14:00',
-      status: 'draft',
-    },
-    {
-      id: 3,
-      title: 'LinkedIn Article - Industry Insight',
-      date: new Date(2025, 0, 18),
-      platform: 'LinkedIn',
-      type: 'Article',
-      time: '10:30',
-      status: 'scheduled',
-    },
-  ]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
 
   const platforms = ['all', 'Instagram', 'TikTok', 'Facebook', 'LinkedIn'];
+
+  const normalizeEventDate = (eventData: any) => {
+  if (eventData?.date instanceof Date) return eventData.date;
+
+  if (typeof eventData?.date === 'string') {
+    const time = eventData.time ?? '09:00';
+    const isoString = `${eventData.date}T${time}:00`;
+    const d = new Date(isoString);
+    if (!isNaN(d.getTime())) return d;
+  }
+
+  // fallback ke tanggal original string jika tidak bisa di-parse, agar sidebar tetap ada
+  return new Date(eventData.date || new Date().toISOString());
+};
+
+
+  const fetchEvents = async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('content_schedule')
+      .select('*')
+      .eq('user_id', user.id);
+
+    if (error) {
+      console.error('Gagal fetch events:', error);
+      return;
+    }
+
+    const normalized: CalendarEvent[] =
+      data?.map((e: any) => ({
+        ...e,
+        date: normalizeEventDate(e),
+      })) || [];
+
+    setEvents(normalized);
+    console.log('Normalized events:', normalized);
+  };
+
+  useEffect(() => {
+    fetchEvents();
+  }, []);
 
   const filteredEvents = events.filter((event) =>
     selectedPlatform === 'all' ? true : event.platform === selectedPlatform
   );
-
-  // normalisasi: jika eventData.date adalah string 'YYYY-MM-DD', konversi jadi Date dgn waktu
-  const normalizeEventDate = (eventData: any, fallbackDate?: Date | null) => {
-    // eventData.date may be: Date object | 'YYYY-MM-DD' string | undefined/null
-    if (eventData?.date instanceof Date) {
-      return eventData.date;
-    }
-    if (typeof eventData?.date === 'string' && eventData.date.length >= 8) {
-      // attach time if available, otherwise default to 09:00
-      const time = eventData.time ?? '09:00';
-      // create ISO string to avoid timezone shift
-      const iso = `${eventData.date}T${time}:00`;
-      return new Date(iso);
-    }
-    // fallback to selectedDate or today
-    if (fallbackDate) return fallbackDate;
-    return new Date();
-  };
 
   const handleDateClick = (date: Date) => {
     setSelectedDate(date);
     setShowEventModal(true);
   };
 
-  const handleSaveEvent = (eventData: any) => {
-    // convert incoming eventData.date (string or Date) into a Date object for internal storage
-    const savedDate = normalizeEventDate(eventData, selectedDate ?? new Date());
+ const handleSaveEvent = async (eventData: any) => {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return alert('Silakan login terlebih dahulu.');
 
-    const newEvent = {
-      id: Date.now(),
-      title: eventData.title ?? 'Untitled',
-      platform: eventData.platform ?? 'Instagram',
-      type: eventData.type ?? 'Feed Post',
-      time: eventData.time ?? '09:00',
-      status: eventData.status ?? 'scheduled',
-      // store Date object for calendar operations
-      date: savedDate,
-    };
+  const isoDate =
+    typeof eventData.date === 'string'
+      ? `${eventData.date}T${eventData.time ?? '09:00'}:00`
+      : eventData.date instanceof Date
+      ? eventData.date.toISOString()
+      : new Date().toISOString();
 
-    setEvents((prev) => [...prev, newEvent]);
+  const { data, error } = await supabase
+  .from('content_schedule')
+  .insert({
+    user_id: user.id,
+    title: eventData.title,
+    platform: eventData.platform,
+    type: eventData.type,
+    date: isoDate,
+    time: eventData.time,
+    description: eventData.description,
+    status: eventData.status,
+  })
+  .select(); // <--- penting agar data kembali
+
+
+  if (error) {
+    console.error(error);
+    return alert('Gagal menyimpan jadwal.');
+  }
+
+
+    const saved = data[0];
+    const savedDate = normalizeEventDate(saved);
+
+    setEvents((prev) => [
+      ...prev,
+      {
+        ...saved,
+        date: savedDate,
+      },
+    ]);
+
     setShowEventModal(false);
     setSelectedDate(null);
   };
 
-  const handleDeleteEvent = (eventId: number) => {
+  const handleDeleteEvent = async (eventId: number) => {
+    const { error } = await supabase
+      .from('content_schedule')
+      .delete()
+      .eq('id', eventId);
+
+    if (error) return console.error('Gagal menghapus event:', error);
+
     setEvents((prev) => prev.filter((e) => e.id !== eventId));
   };
 
@@ -110,14 +155,18 @@ const ContentPlanning: React.FC = () => {
   const formatMonthYear = (date: Date) =>
     date.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
 
-  // Helper: events hari ini (menggunakan toDateString agar timezone tetap konsisten)
+  const today = new Date();
   const todayEvents = events.filter(
-    (event) => event.date.toDateString() === new Date().toDateString()
+    (event) =>
+      event.date instanceof Date &&
+      event.date.getFullYear() === today.getFullYear() &&
+      event.date.getMonth() === today.getMonth() &&
+      event.date.getDate() === today.getDate()
   );
 
-  // Statistik bulan ini
   const monthEvents = events.filter(
     (event) =>
+      event.date instanceof Date &&
       event.date.getMonth() === currentDate.getMonth() &&
       event.date.getFullYear() === currentDate.getFullYear()
   );
@@ -136,20 +185,31 @@ const ContentPlanning: React.FC = () => {
     })
   );
 
-  const upcomingEvents = events
-    .filter((e) => e.date > new Date())
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  // Konten mendatang → bandingkan hanya tanggal
+const upcomingEvents = events
+  .filter((e) => e.date instanceof Date)
+  .filter((e) => {
+    const eventDay = new Date(e.date.getFullYear(), e.date.getMonth(), e.date.getDate());
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return eventDay > todayDay; // hanya hari setelah hari ini
+  })
+  .sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  // responsive view-mode
+
   useEffect(() => {
-    const handleResize = () => {
-      const width = window.innerWidth;
-      setViewMode(width < 768 ? 'week' : 'month');
-    };
+    const handleResize = () => setViewMode(window.innerWidth < 768 ? 'week' : 'month');
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  const formatDateToInput = (date: Date) => {
+  const year = date.getFullYear();
+  const month = (date.getMonth() + 1).toString().padStart(2, '0');
+  const day = date.getDate().toString().padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 
   return (
     <div className="min-h-screen p-6 md:p-10 bg-gray-50">
@@ -162,29 +222,19 @@ const ContentPlanning: React.FC = () => {
               Content Planning
             </h1>
             <p className="mt-2 text-slate-500 max-w-xl">
-              Atur jadwal posting konten Anda dengan kalender interaktif — tata konten
-              lebih rapi, lebih strategis, dan terukur.
+              Atur jadwal posting konten Anda dengan kalender interaktif — tata konten lebih rapi, lebih strategis, dan terukur.
             </p>
           </div>
-
           <div className="hidden md:flex items-center gap-4">
             <div className="text-right">
               <div className="text-sm text-slate-400">Bulan aktif</div>
               <div className="text-lg font-medium text-slate-800">{formatMonthYear(currentDate)}</div>
             </div>
             <div className="bg-white rounded-xl shadow-[0_10px_30px_rgba(15,23,42,0.06)] border border-slate-200 p-3 flex items-center gap-2">
-              <button
-                onClick={() => navigateMonth('prev')}
-                className="p-2 rounded-md hover:bg-slate-50 transition"
-                aria-label="prev month"
-              >
+              <button onClick={() => navigateMonth('prev')} className="p-2 rounded-md hover:bg-slate-50 transition">
                 <ChevronLeft className="h-5 w-5 text-slate-600" />
               </button>
-              <button
-                onClick={() => navigateMonth('next')}
-                className="p-2 rounded-md hover:bg-slate-50 transition"
-                aria-label="next month"
-              >
+              <button onClick={() => navigateMonth('next')} className="p-2 rounded-md hover:bg-slate-50 transition">
                 <ChevronRight className="h-5 w-5 text-slate-600" />
               </button>
             </div>
@@ -196,9 +246,7 @@ const ContentPlanning: React.FC = () => {
           <div className="flex gap-4 w-full md:w-auto items-center">
             <div className="relative flex-1 md:flex-none">
               <div className="absolute left-3 top-3 text-slate-400">
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  {/* simple search icon fallback */}
-                </svg>
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"></svg>
               </div>
               <input
                 type="text"
@@ -207,7 +255,6 @@ const ContentPlanning: React.FC = () => {
                 className="w-full md:w-96 pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-white shadow-sm focus:ring-2 focus:ring-indigo-400 focus:border-transparent"
               />
             </div>
-
             <div className="relative">
               <Filter className="absolute left-3 top-3 h-5 w-5 text-slate-400" />
               <select
@@ -240,7 +287,6 @@ const ContentPlanning: React.FC = () => {
                 </button>
               ))}
             </div>
-
             <button
               onClick={() => handleDateClick(new Date())}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition"
@@ -257,11 +303,13 @@ const ContentPlanning: React.FC = () => {
           <div className="md:col-span-2">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-[0_8px_30px_rgba(15,23,42,0.04)] overflow-hidden">
               <Calendar
-                currentDate={currentDate}
-                events={filteredEvents}
-                viewMode={viewMode}
-                onDateClick={handleDateClick}
-                onEventDelete={handleDeleteEvent}
+                {...({
+                  currentDate,
+                  events: filteredEvents,
+                  viewMode,
+                  onDateClick: handleDateClick,
+                  onEventDelete: handleDeleteEvent,
+                } as any)}
               />
             </div>
 
@@ -345,13 +393,14 @@ const ContentPlanning: React.FC = () => {
         {/* Modal */}
         {showEventModal && (
           <EventModal
-            initialDate={selectedDate ? selectedDate.toISOString().split('T')[0] : undefined}
-            onSave={handleSaveEvent}
-            onClose={() => {
-              setShowEventModal(false);
-              setSelectedDate(null);
-            }}
-          />
+  initialDate={selectedDate ? formatDateToInput(selectedDate) : undefined}
+  onSave={handleSaveEvent}
+  onClose={() => {
+    setShowEventModal(false);
+    setSelectedDate(null);
+  }}
+/>
+
         )}
       </div>
     </div>

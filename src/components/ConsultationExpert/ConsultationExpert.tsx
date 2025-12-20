@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MessageSquare, Star, Calendar, User } from 'lucide-react';
+import { supabase } from "../../supabaseClient";
+
 
 const ConsultationExpert = () => {
   const [selectedExpert, setSelectedExpert] = useState<number | null>(null);
@@ -62,21 +64,60 @@ const ConsultationExpert = () => {
     setShowBookingModal(true);
   };
 
-  const handleSaveBooking = (bookingData: any) => {
-    const expert = experts.find((e) => e.id === selectedExpert);
-    const newBooking = {
-      id: Date.now(),
-      expertName: expert?.name || '',
-      ...bookingData,
-      status: 'confirmed',
-    };
-    setBookings([...bookings, newBooking]);
-    setShowBookingModal(false);
-  };
+  const handleSaveBooking = async (bookingData: any) => {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const handleCancelBooking = (bookingId: number) => {
-    setBookings(bookings.filter((booking) => booking.id !== bookingId));
-  };
+  const expert = experts.find((e) => e.id === selectedExpert);
+
+  const { error } = await supabase.from("consultation_bookings").insert({
+    user_id: user?.id,
+    expert_id: expert?.id,
+    date: bookingData.date,
+    time: bookingData.time,
+    type: bookingData.type,
+    status: "confirmed",
+  });
+
+  if (error) {
+    console.error(error);
+    alert("Gagal menyimpan booking!");
+    return;
+  }
+
+  setShowBookingModal(false);
+  fetchBookings(); // kita buat ini di bawah
+};
+
+const fetchBookings = async () => {
+  const { data: { user }} = await supabase.auth.getUser();
+
+  const { data, error } = await supabase
+    .from("consultation_bookings")
+    .select("*, experts(name)")
+    .eq("user_id", user?.id)
+    .order("created_at", { ascending: false });
+
+  if (!error) setBookings(data.map(b => ({
+    id: b.id,
+    expertName: b.experts.name,
+    date: b.date,
+    time: b.time,
+    type: b.type,
+    status: b.status,
+  })));
+};
+
+useEffect(() => {
+  fetchBookings();
+}, []);
+
+
+const handleCancelBooking = async (bookingId: number) => {
+  await supabase.from("consultation_bookings").delete().eq("id", bookingId);
+  fetchBookings();
+};
 
   return (
     <div className="p-4 md:p-8 space-y-10">

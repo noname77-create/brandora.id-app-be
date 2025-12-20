@@ -1,17 +1,63 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { supabase } from "../../supabaseClient";
 
 const Profile: React.FC = () => {
-  const [profile, setProfile] = useState({
-    name: "Sari Makmur",
-    email: "sari.makmur@email.com",
-    phone: "+62 812-3456-7890",
-    businessName: "Toko Kue Sari",
-    address:
-      "Jl. Mawar Indah No. 123, Kelurahan Bunga, Kecamatan Indah, Jakarta Selatan",
-  });
-
+  const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
 
+  const [profile, setProfile] = useState({
+    full_name: "",
+    email: "",
+    phone: "",
+    business_name: "",
+    address: "",
+  });
+
+  // ============================
+  // 1. LOAD PROFILE FROM SUPABASE
+  // ============================
+  const getProfile = async () => {
+    setLoading(true);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      console.log("No user found");
+      setLoading(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .single();
+
+    if (error) {
+      console.log("Error loading profile:", error);
+    } else if (data) {
+      setProfile({
+        full_name: data.full_name || "",
+        email: data.email || "",
+        phone: data.phone || "",
+        business_name: data.business_name || "",
+        address: data.address || "",
+      });
+    }
+
+    setLoading(false);
+  };
+
+  // Load when page opens
+  useEffect(() => {
+    getProfile();
+  }, []);
+
+  // ============================
+  // 2. HANDLE INPUT CHANGE
+  // ============================
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
@@ -19,18 +65,34 @@ const Profile: React.FC = () => {
     setProfile((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // ============================
+  // 3. SAVE PROFILE UPDATE
+  // ============================
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsEditing(false);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) return;
+
+    const { error } = await supabase
+      .from("profiles")
+      .update(profile)
+      .eq("id", user.id);
+
+    if (error) console.log("Update error:", error);
   };
+
+  if (loading)
+    return <div className="p-8 text-center text-lg">Loading profile...</div>;
 
   return (
     <div className="p-8 min-h-screen bg-gradient-to-b from-gray-50 to-white">
       <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
-
-        {/* ======================= */}
-        {/*        PROFILE CARD      */}
-        {/* ======================= */}
+        {/* MAIN PROFILE CARD */}
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-xl border border-gray-100 p-8">
           <div className="flex items-center justify-between mb-8">
             <h2 className="text-2xl font-semibold text-gray-900 tracking-tight">
@@ -47,14 +109,14 @@ const Profile: React.FC = () => {
           {/* Avatar */}
           <div className="flex items-center gap-4 mb-8">
             <div className="w-20 h-20 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 text-white flex items-center justify-center text-3xl font-bold shadow-lg">
-              {profile.name.charAt(0)}
+              {profile.full_name ? profile.full_name.charAt(0) : "?"}
             </div>
             <div>
               <h3 className="text-xl font-semibold text-gray-900">
-                {profile.name}
+                {profile.full_name || "Nama Belum Diisi"}
               </h3>
               <p className="text-gray-500 text-sm">
-                Pemilik {profile.businessName}
+                Pemilik {profile.business_name || "Bisnis Anda"}
               </p>
               <p className="text-gray-500 text-sm">
                 {profile.email} • {profile.phone}
@@ -62,35 +124,33 @@ const Profile: React.FC = () => {
             </div>
           </div>
 
-          {/* Form */}
+          {/* FORM */}
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
+              
               <div>
                 <label className="block text-sm text-gray-600 mb-1">
                   Nama Lengkap
                 </label>
                 <input
                   type="text"
-                  name="name"
+                  name="full_name"
                   disabled={!isEditing}
-                  value={profile.name}
+                  value={profile.full_name}
                   onChange={handleChange}
-                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500"
                 />
               </div>
 
               <div>
-                <label className="block text-sm text-gray-600 mb-1">
-                  Email
-                </label>
+                <label className="block text-sm text-gray-600 mb-1">Email</label>
                 <input
                   type="email"
                   name="email"
                   disabled={!isEditing}
                   value={profile.email}
                   onChange={handleChange}
-                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500"
                 />
               </div>
 
@@ -104,7 +164,7 @@ const Profile: React.FC = () => {
                   disabled={!isEditing}
                   value={profile.phone}
                   onChange={handleChange}
-                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500"
                 />
               </div>
 
@@ -114,14 +174,13 @@ const Profile: React.FC = () => {
                 </label>
                 <input
                   type="text"
-                  name="businessName"
+                  name="business_name"
                   disabled={!isEditing}
-                  value={profile.businessName}
+                  value={profile.business_name}
                   onChange={handleChange}
-                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+                  className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500"
                 />
               </div>
-
             </div>
 
             <div>
@@ -134,7 +193,7 @@ const Profile: React.FC = () => {
                 value={profile.address}
                 onChange={handleChange}
                 rows={3}
-                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 transition-all"
+                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-orange-500"
               />
             </div>
 
@@ -151,12 +210,8 @@ const Profile: React.FC = () => {
           </form>
         </div>
 
-        {/* ======================= */}
-        {/*      RIGHT SIDEBAR      */}
-        {/* ======================= */}
+        {/* RIGHT SIDEBAR (STATIC) */}
         <div className="space-y-8">
-
-          {/* Statistik */}
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
               Statistik Bisnis
@@ -182,7 +237,6 @@ const Profile: React.FC = () => {
             </ul>
           </div>
 
-          {/* Subscription */}
           <div className="bg-gradient-to-br from-orange-50 to-white rounded-2xl shadow-xl border border-orange-100 p-6 text-center">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
               Subscription
@@ -194,7 +248,9 @@ const Profile: React.FC = () => {
               </div>
 
               <p className="font-semibold text-gray-900">Premium Plan</p>
-              <p className="text-sm text-gray-500">Berlaku hingga 15 Jan 2025</p>
+              <p className="text-sm text-gray-500">
+                Berlaku hingga 15 Jan 2025
+              </p>
 
               <button className="mt-4 px-5 py-2 bg-orange-600 text-white rounded-lg font-medium shadow-md hover:bg-orange-700 transition-all">
                 Upgrade Plan
@@ -202,7 +258,6 @@ const Profile: React.FC = () => {
             </div>
           </div>
 
-          {/* Info */}
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
               Kontak Info

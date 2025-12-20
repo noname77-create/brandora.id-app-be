@@ -4,7 +4,7 @@ import { X, Calendar, Clock, Tag, MessageSquare } from 'lucide-react';
 interface EventModalProps {
   onSave: (eventData: any) => void;
   onClose: () => void;
-  initialDate?: string; // pastikan props ini tetap ada
+  initialDate?: string;
 }
 
 const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate }) => {
@@ -26,11 +26,6 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
     LinkedIn: ['Post', 'Article', 'Video'],
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSave({ ...formData });
-  };
-
   const handleInputChange = (field: string, value: string) => {
     if (field === 'platform') {
       setFormData({
@@ -41,6 +36,12 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
     } else {
       setFormData({ ...formData, [field]: value });
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave({ ...formData }); // parent yang handle save ke Supabase
+    onClose();
   };
 
   return (
@@ -54,6 +55,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          {/* Judul Konten */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Judul Konten</label>
             <input
@@ -66,6 +68,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
             />
           </div>
 
+          {/* Platform & Jenis Konten */}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">Platform</label>
@@ -98,6 +101,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
             </div>
           </div>
 
+          {/* Tanggal & Waktu */}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center">
@@ -124,6 +128,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
             </div>
           </div>
 
+          {/* Deskripsi */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center">
               <MessageSquare className="h-4 w-4 mr-1" /> Deskripsi
@@ -137,6 +142,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
             />
           </div>
 
+          {/* Status */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center">
               <Tag className="h-4 w-4 mr-1" /> Status
@@ -152,6 +158,7 @@ const EventModal: React.FC<EventModalProps> = ({ onSave, onClose, initialDate })
             </select>
           </div>
 
+          {/* Tombol */}
           <div className="flex space-x-3 pt-4">
             <button
               type="button"
